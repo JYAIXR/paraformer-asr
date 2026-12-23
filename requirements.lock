@@ -1,0 +1,15 @@
+# Pinned runtime deps for paraformer-asr v0.1.0.
+# funasr-onnx==0.4.13 is installed separately with --no-deps by install.py
+# (its declared librosa dependency is stubbed; see README). Do not add it
+# here or pip will pull librosa/numba/scikit-learn.
+#
+# onnxruntime: macOS 13 (Darwin 22) has no wheels for >=1.24, so it is
+# pinned to 1.23.2 there; everywhere else 1.32.0 (validated on Linux).
+onnxruntime==1.23.2; sys_platform == "darwin" and platform_release < "23"
+onnxruntime==1.32.0; sys_platform != "darwin" or platform_release >= "23"
+kaldi-native-fbank==1.24.0
+numpy==1.26.4
+PyYAML==6.0.5
+jieba==0.42.1
+sentencepiece==0.2.3
+soundfile==0.14.0

@@ -1,0 +1,14 @@
+paraformer-asr
+Copyright 2026 JYAIXR
+
+This product bundles model weights redistributed unchanged from:
+
+  ModelScope: iic/speech_paraformer-large-vad-punc_asr_nat-zh-cn-16k-common-vocab8404-onnx
+  https://modelscope.cn/models/iic/speech_paraformer-large-vad-punc_asr_nat-zh-cn-16k-common-vocab8404-onnx
+  Authors: Alibaba DAMO Academy / IIC, FunASR Paraformer team
+  License: Apache License 2.0 (as declared on the model card)
+  Files: model_quant.onnx, config.yaml, am.mvn, tokens.json (bytes unchanged,
+  sha256 pinned in install.py)
+
+Runtime library funasr-onnx is by the FunASR team (Apache License 2.0),
+installed from PyPI at install time, not redistributed here.

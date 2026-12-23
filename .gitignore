@@ -1,0 +1,5 @@
+.venv/
+model-bicif/
+dist/
+__pycache__/
+*.tar.gz
