@@ -56,7 +56,7 @@ def _install_librosa_stub():
 
     def _load(*args, **kwargs):
         raise RuntimeError(
-            "librosa stub: file loading is disabled in paraformer-asr; "
+            "librosa stub: file loading is disabled in paraformer; "
             "pass an ndarray or a wav path to ParaformerASR.transcribe()"
         )
 
@@ -150,8 +150,17 @@ class ParaformerASR:
             data = _read_wav_16k(str(audio))
         else:
             data = _to_16k(audio, sample_rate)
+        if sample_rate <= 0:
+            raise ValueError("sample_rate must be positive")
         if len(data) == 0:
-            return {"text": "", "chars": [], "tokens": [], "gated": True}
+            return {"text": "", "chars": [], "tokens": [], "gated": True,
+                    "rms_dbfs": None}
+        if not np.all(np.isfinite(data)):
+            raise ValueError("audio contains NaN/Inf samples")
+        if float(np.max(np.abs(data))) > 1.5:
+            raise ValueError(
+                "audio amplitude > 1.5; expected float in [-1, 1] "
+                "(int16 PCM must be scaled by 1/32768 first)")
         rms = float(np.sqrt(np.mean(data.astype(np.float64) ** 2)))
         dbfs = 20 * math.log10(rms + 1e-12)
         if dbfs < self.gate_dbfs:

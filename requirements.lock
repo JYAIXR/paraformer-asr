@@ -1,4 +1,4 @@
-# Pinned runtime deps for paraformer-asr v0.1.0.
+# Pinned runtime deps for paraformer v0.1.0.
 # funasr-onnx==0.4.13 is installed separately with --no-deps by install.py
 # (its declared librosa dependency is stubbed; see README). Do not add it
 # here or pip will pull librosa/numba/scikit-learn.

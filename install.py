@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Install paraformer-asr: venv + pinned deps + verified model + smoke.
+"""Install paraformer: venv + pinned deps + verified model + smoke.
 
     python3 install.py                # ./.venv + ./model-bicif
     python3 install.py --venv DIR --model-dir DIR
     python3 install.py --verify-only --model-dir DIR   # sha256 check only
 
 Every step fails loudly (non-zero exit); nothing is silently skipped.
-The model tarball is pinned by version and sha256, and each extracted file
-is verified again against its own sha256.
+Model files are downloaded from ModelScope (official origin) and each is
+verified against its pinned sha256. Requires Python 3.10-3.12.
 """
 
 import argparse
@@ -21,7 +21,9 @@ import urllib.request
 VERSION = "v0.1.0"
 REPO = "JYAIXR/paraformer-asr"
 ASSET = f"paraformer-model-bicif-{VERSION}.tar.gz"
-ASSET_URL = f"https://github.com/{REPO}/releases/download/{VERSION}/{ASSET}"
+MODELSCOPE_BASE = ("https://modelscope.cn/models/iic/"
+                   "speech_paraformer-large-vad-punc_asr_nat-zh-cn-16k-"
+                   "common-vocab8404-onnx/resolve/master")
 ASSET_SHA256 = "4739b35ad691d76bf9eeed317bfc12ddb85aac0520a05e25c7b916163e11fb47"
 MODEL_FILES = {
     "model_quant.onnx":
@@ -63,7 +65,9 @@ def verify_model(model_dir):
 
 def run(cmd):
     print("install: +", " ".join(cmd))
-    subprocess.run(cmd, check=True)
+    r = subprocess.run(cmd)
+    if r.returncode != 0:
+        fail(f"command failed ({r.returncode}): {' '.join(cmd)}")
 
 
 def venv_python(venv):
@@ -76,7 +80,6 @@ def install_deps(venv):
     py = venv_python(venv)
     if not os.path.isfile(py):
         run([sys.executable, "-m", "venv", venv])
-    run([py, "-m", "pip", "install", "--upgrade", "pip"])
     # funasr-onnx declares librosa et al.; we stub librosa (ndarray input
     # only), so install it without deps and pin the real deps ourselves.
     run([py, "-m", "pip", "install", "--no-deps", FUNASR_ONNX])
@@ -85,22 +88,44 @@ def install_deps(venv):
 
 
 def install_model(model_dir, asset_path=None):
-    if all(os.path.isfile(os.path.join(model_dir, n)) for n in MODEL_FILES):
+    if all(os.path.isfile(os.path.join(model_dir, n))
+           and sha256_of(os.path.join(model_dir, n)) == MODEL_FILES[n]
+           for n in MODEL_FILES):
         verify_model(model_dir)
         return
     os.makedirs(model_dir, exist_ok=True)
     tar_path = asset_path
     if tar_path is None:
-        tar_path = os.path.join(model_dir, ASSET)
-        print(f"install: downloading {ASSET_URL}")
-        try:
-            urllib.request.urlretrieve(ASSET_URL, tar_path)
-        except Exception as e:  # noqa: BLE001 - report and stop
-            fail(f"download failed ({e}); fetch {ASSET} manually from "
-                 f"https://github.com/{REPO}/releases/tag/{VERSION} or the "
-                 "four model files from ModelScope "
-                 "iic/speech_paraformer-large-vad-punc_asr_nat-zh-cn-16k-"
-                 "common-vocab8404-onnx, then re-run")
+        # Primary source: the four files from ModelScope (official origin),
+        # each verified against its pinned sha256 below.
+        for name, want in MODEL_FILES.items():
+            dest = os.path.join(model_dir, name)
+            if os.path.isfile(dest) and sha256_of(dest) == want:
+                continue
+            url = f"{MODELSCOPE_BASE}/{name}"
+            part = dest + ".part"
+            print(f"install: downloading {url}")
+            try:
+                with urllib.request.urlopen(url, timeout=60) as resp, \
+                        open(part, "wb") as f:
+                    while True:
+                        chunk = resp.read(1 << 20)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+            except Exception as e:  # noqa: BLE001 - report and stop
+                fail(f"download failed for {name} ({e}); fetch the four "
+                     "model files manually from ModelScope "
+                     "iic/speech_paraformer-large-vad-punc_asr_nat-zh-cn-16k-"
+                     "common-vocab8404-onnx into "
+                     f"{model_dir}, then re-run")
+            if sha256_of(part) != want:
+                os.remove(part)
+                fail(f"sha256 mismatch after download for {name}; "
+                     "partial file removed, re-run to retry")
+            os.replace(part, dest)
+        verify_model(model_dir)
+        return
     got = sha256_of(tar_path)
     if got != ASSET_SHA256:
         fail(f"asset sha256 mismatch: got {got}, want {ASSET_SHA256}")
@@ -110,8 +135,10 @@ def install_model(model_dir, asset_path=None):
         if unexpected:
             fail(f"unexpected files in asset: {unexpected}")
         for member in tar.getmembers():
+            if not member.isfile():
+                fail(f"non-file member in asset: {member.name}")
             member.name = os.path.basename(member.name)
-            tar.extract(member, model_dir)
+            tar.extract(member, model_dir, filter="data")
     verify_model(model_dir)
 
 
@@ -133,7 +160,7 @@ def smoke(venv, model_dir):
     import json
     result = json.loads(out.stdout.strip().splitlines()[-1])
     chars = result.get("chars") or []
-    if not result.get("text") or not chars:
+    if result.get("text") != "今天我们来聊聊怎么做短视频" or not chars:
         fail(f"smoke transcription empty: {result}")
     if any(c["end_ms"] < c["start_ms"] for c in chars):
         fail(f"smoke timestamps malformed: {chars}")
@@ -151,6 +178,10 @@ def main(argv=None):
                     help="only verify model sha256, install nothing")
     ap.add_argument("--skip-smoke", action="store_true")
     args = ap.parse_args(argv)
+    if not (3, 10) <= sys.version_info[:2] <= (3, 12):
+        fail(f"Python {sys.version_info.major}.{sys.version_info.minor} "
+             "unsupported; use Python 3.10-3.12 (pinned deps have no "
+             "wheels outside that window)")
     if args.verify_only:
         verify_model(args.model_dir)
         return 0

@@ -3,3 +3,5 @@ model-bicif/
 dist/
 __pycache__/
 *.tar.gz
+*.onnx
+smoke.wav
